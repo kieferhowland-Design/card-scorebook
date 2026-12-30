@@ -1,7 +1,7 @@
 {
   "name": "Card Scorebook",
   "short_name": "Scorebook",
-  "description": "A score keeper for card games with up to six players.",
+  "description": "A score keeper for card games.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
