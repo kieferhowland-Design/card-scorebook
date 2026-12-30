@@ -89,6 +89,7 @@ dialog::backdrop{background:#1a0409b0}
 .tiles .n{display:block;font-size:28px;min-height:30px}.tiles button[aria-pressed=true]{background:var(--gold);color:var(--gink);border-color:var(--gold)}
 .tiles.many{grid-template-columns:repeat(4,minmax(0,1fr));max-height:max(116px,28vh);overflow-y:auto}.many button{min-height:54px;padding:4px 7px}.many .n{font-size:24px;min-height:25px}
 .add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end}.add button{min-height:46px}
+.join{background:var(--tint);border-radius:12px;padding:16px}
 .per{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)}.per input{flex:1}.per button{padding:8px 12px}.here{min-width:70px}.here[aria-pressed=true]{background:var(--btn);border-color:var(--btn);color:#fff}
 .keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
 .keys button{font:700 25px "Barlow Condensed",sans-serif;min-height:50px;padding:0;background:var(--tint)}
@@ -171,6 +172,14 @@ async function share(sid){
  const url=location.href.split(/[?#]/)[0]+'#s='+await pack(sid);
  if(matchMedia('(pointer:coarse)').matches&&navigator.share)try{await navigator.share({title:'Card scores',url});return}catch(e){if(e.name==='AbortError')return}
  try{await navigator.clipboard.writeText(url);toast('Link copied. Paste it in a message.')}catch{prompt('Copy this link and send it:',url)}}
+/* accepts the whole link, a message containing it, or just the code after #s= */
+async function openCode(v){
+ const c=(/#s=([zj][\w-]+)/.exec(v)||/^([zj][\w-]{20,})$/.exec(v.trim()))?.[1];
+ try{if(!c||!Object.keys((await unpack(c)).D.games).length)throw 0}catch{toast("That doesn't look like a complete scores link. Copy the whole link and paste it again.");return}
+ location.hash='s='+c}/* the hashchange listener reloads into view-only mode */
+const lastShared=()=>{try{const x=JSON.parse(localStorage.getItem(KEY+'-shared'));return x?.c?x:null}catch{return null}};
+const sentAt=m=>new Date(m).toLocaleString(undefined,{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const joinForm=()=>{const x=lastShared();return`<section class="stackv join" style="gap:12px"><div><h2>Just here to see the scores?</h2><p class="soft">Paste the link or code the score keeper sent you.</p></div><form id="join" class="add"><input id="code" aria-label="Scores link or code" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="Paste it here"><button>See scores</button></form>${x?`<button data-a="shared">Open ${esc(x.name||'the last scores')}, sent ${esc(sentAt(num(x.at)))}</button>`:''}</section>`};
 const shareBtn=sid=>!VIEW&&sGames(sid).some(g=>rounds(g).length)?`<button data-a="share" data-v="${esc(sid)}">Share scores</button>`:'';
 
 /* ---- scores ---- */
@@ -219,8 +228,8 @@ const here=l=>{const s=inSession();return s.filter(p=>l.includes(p))};
 const newSession=()=>({name:'',players:now()?inSession():players().map(p=>p.id)});
 const addForm=()=>`<form id="addp" class="add"><label for="add-name">Add a player<input id="add-name" maxlength="20" autocomplete="off" autocapitalize="words" enterkeyhint="done" placeholder="Name"></label><button>Add</button></form>`;
 function sessionForm(){const n=S.ns,ps=players(),first=!now(),c=ps.filter(p=>n.players.includes(p.id)).length;
- return[first?"<h1>Who's playing?</h1><p class=soft>Add everyone who's here. You can add or remove people any time.</p>":"<h1>New session</h1><p class=soft>Pick who's here this time. Standings start fresh, and all-time standings carry on.</p>",
- `<div class="stackv">${ps.length?`<div class="stackv" style="gap:12px"><h2>Who's here</h2><div class="pick">${ps.map(p=>`<button data-a="nstog" data-v="${p.id}" aria-pressed="${n.players.includes(p.id)}">${dot(p.id)}${esc(p.name)}</button>`).join('')}</div></div>`:''}${addForm()}
+ return[first?"<h1>Who's playing?</h1><p class=soft>Keep score for the group, or open scores someone sent you.</p>":"<h1>New session</h1><p class=soft>Pick who's here this time. Standings start fresh, and all-time standings carry on.</p>",
+ `<div class="stackv">${first?joinForm()+'<h2>Keeping score?</h2>':''}${ps.length?`<div class="stackv" style="gap:12px"><h2>Who's here</h2><div class="pick">${ps.map(p=>`<button data-a="nstog" data-v="${p.id}" aria-pressed="${n.players.includes(p.id)}">${dot(p.id)}${esc(p.name)}</button>`).join('')}</div></div>`:''}${addForm()}
  <label for="ns-name">Session name (optional)<input id="ns-name" data-f="ns.name" maxlength="30" autocomplete="off" placeholder="Tahoe trip" value="${esc(n.name)}"></label>
  <button class="go big" data-a="startsession" ${c<2?'disabled':''}>${c<2?'Add at least two players':`Start session with ${c} players`}</button>${first?'':'<button data-a="cancelsession">Cancel</button>'}</div>`]}
 function board(g){const t=totals(g),P=places(g),R=rounds(g),lead=R.length>0;
@@ -246,7 +255,7 @@ play(){
  <div class="stackv" style="gap:12px"><h2>Game</h2><div class="pick">${types().map(t=>`<button data-a="type" data-v="${esc(t.id)}" aria-pressed="${n.type===t.id}">${esc(t.name)}</button>`).join('')}<button data-a="addtype">Add a game</button></div></div>
  ${ruleForm('nw',n)}
  <div class="stackv" style="gap:12px"><h2>Players</h2><div class="pick">${inSession().map(p=>`<button data-a="tog" data-v="${p}" aria-pressed="${inn.includes(p)}">${dot(p)}${esc(pn(p))}</button>`).join('')}</div>${addForm()}</div>
- <button class="go big" data-a="start" ${inn.length<2||!n.type?'disabled':''}>${inn.length<2?'Pick at least two players':'Start game'}</button><div class="row"><button data-a="people">Change who's here</button><button data-a="newsession">Start a new session</button></div></div>`]},
+ <button class="go big" data-a="start" ${inn.length<2||!n.type?'disabled':''}>${inn.length<2?'Pick at least two players':'Start game'}</button><div class="row"><button data-a="people">Change who's here</button><button data-a="newsession">Start a new session</button></div>${joinForm()}</div>`]},
 standings(){
  const R=S.range,d=new Date,today=+new Date(d.getFullYear(),d.getMonth(),d.getDate()),sid=R==='session'?now():D.sessions[R]?R:null,past=sid&&sid!==now();
  const all=games(),G=all.filter(g=>g.done&&(sid?g.session===sid:R!=='today'||g.start>=today)&&(S.ft==='all'||g.type===S.ft)&&rounds(g).length);
@@ -271,9 +280,10 @@ function hist(g){const t=totals(g),p=places(g),l=[...g.players].sort((a,b)=>p[a]
  return`<button class="hist" data-a="open" data-v="${esc(g.id)}"><span class="row sp"><span class="n">${esc(g.name)}</span><span class="soft">${g.done?esc(names(winners(g).map(pn)))+(winners(g).length>1?' tied':' won'):'In progress, '+pl(rounds(g).length,'round')}</span></span><span class="soft">${l.map(i=>esc(pn(i))+' '+t[i]).join(', ')}</span></button>`}
 
 function render(){
- const fid=document.activeElement?.id,typed=$('add-name')?.value,sx=$('main').dataset.g===S.cur?document.querySelector('.board')?.scrollLeft:0;
+ const fid=document.activeElement?.id,typed=$('add-name')?.value,code=$('code')?.value,sx=$('main').dataset.g===S.cur?document.querySelector('.board')?.scrollLeft:0;
  $('nav').innerHTML=[['play','Play'],['standings','Standings'],['history','History'],['setup','Setup']].filter(([k])=>!VIEW||k==='standings'||k==='history').map(([k,l])=>`<button data-a="tab" data-v="${k}"${S.tab===k?' aria-current="page"':''}>${l}</button>`).join('');
- const[h,m]=V[S.tab]();$('hero').innerHTML=(VIEW?`<div class="note row sp"><div><h3>${esc(D.sessions[now()].name||'Shared scores')}</h3><p>View only, sent ${esc(new Date(VIEW.at).toLocaleString(undefined,{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))}</p></div><button data-a="mine">Open my scorebook</button></div>`:'')+h;$('main').innerHTML=m;
+ const[h,m]=V[S.tab]();$('hero').innerHTML=(VIEW?`<div class="note row sp"><div><h3>${esc(D.sessions[now()].name||'Shared scores')}</h3><p>View only, sent ${esc(sentAt(VIEW.at))}</p></div><button data-a="mine">Open my scorebook</button></div>`:'')+h;$('main').innerHTML=m;
+ if(code&&$('code'))$('code').value=code;
  if(typed&&$('add-name'))$('add-name').value=typed;
  $('main').dataset.g=S.cur;if(sx&&document.querySelector('.board'))document.querySelector('.board').scrollLeft=sx;
  if(fid)$(fid)?.focus({preventScroll:true})}
@@ -321,7 +331,7 @@ function removePlayer(id){const n=pn(id);if(games().some(g=>g.players.includes(i
 const liveNow=()=>sGames(now()).find(g=>!g.done)?.id||null;
 const VIEWABLE=new Set(['tab','open','mine']);
 const A={
- share(v){share(v);return 1},mine(){history.replaceState(null,'',location.pathname);location.reload();return 1},
+ share(v){share(v);return 1},shared(){openCode('#s='+lastShared().c);return 1},mine(){history.replaceState(null,'',location.pathname);location.reload();return 1},
  tab(v){S.tab=v;S.edit=null;S.ns=null;if(v==='play'&&!(D.games[S.cur]&&!D.games[S.cur].done))S.cur=liveNow();scrollTo(0,0)},
  set(v,b){setPath(b.dataset.k,v)},type(v){S.nw=draftNew(v)},
  tog(v){const n=S.nw,has=n.players.includes(v);n.players=inSession().filter(p=>p===v?!has:n.players.includes(p))},
@@ -357,7 +367,7 @@ document.addEventListener('input',e=>{const id=e.target.dataset.pn,v=e.target.va
 document.addEventListener('change',e=>{if(e.target.dataset.pn&&!e.target.value.trim())e.target.value=pn(e.target.dataset.pn);
  if(e.target.id==='file'){const f=e.target.files[0];e.target.value='';if(f)restore(f);return}
  const f=e.target.dataset.f;if(f&&e.target.tagName==='SELECT'){setPath(f,e.target.value);render()}});
-document.addEventListener('submit',e=>{e.preventDefault();const i=$('add-name'),v=i.value.trim();
+document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='join'){openCode($('code').value);return}const i=$('add-name'),v=i.value.trim();
  if(!v){toast('Type a name first');i.focus();return}i.value='';addPlayer(v);render()});
 /* another tab changed the scores */
 addEventListener('storage',e=>{if(VIEW||e.key!==KEY&&e.key!==null)return;D=blank();load();if(!D.games[S.cur])S.cur=null;
@@ -366,7 +376,7 @@ addEventListener('storage',e=>{if(VIEW||e.key!==KEY&&e.key!==null)return;D=blank
 addEventListener('hashchange',()=>location.hash.startsWith('#s=')&&location.reload());
 (async()=>{
  if(location.hash.startsWith('#s='))try{const x=await unpack(location.hash.slice(3));if(!Object.keys(x.D.games).length)throw 0;
-  VIEW={at:x.at};D=x.D;S.cur=liveNow();S.tab=S.cur?'play':'standings';render();return}catch{history.replaceState(null,'',location.pathname);setTimeout(()=>toast("That link is incomplete. Ask for it to be sent again."))}
+  VIEW={at:x.at};D=x.D;try{localStorage.setItem(KEY+'-shared',JSON.stringify({c:location.hash.slice(3),name:D.sessions[now()].name,at:x.at}))}catch{}S.cur=liveNow();S.tab=S.cur?'play':'standings';render();return}catch{history.replaceState(null,'',location.pathname);setTimeout(()=>toast("That link is incomplete. Ask for it to be sent again."))}
  load();S.cur=liveNow();render()})();
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 }
