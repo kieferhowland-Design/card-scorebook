@@ -137,7 +137,7 @@ function load(){
  let raw=null;try{raw=localStorage.getItem(KEY)}catch{$('status').textContent='This browser is blocking saved data, so scores will be lost when you close the page.';return}
  if(!raw)return;
  try{D=clean(JSON.parse(raw));if(!raw.includes('"sessions"'))save()}catch{try{localStorage.setItem(KEY+'-damaged',raw)}catch{}$('status').textContent='The saved scores could not be read. If you have a backup, restore it in Setup.'}}
-function save(){try{localStorage.setItem(KEY,JSON.stringify(D));$('status').textContent='';return true}catch{$('status').textContent="That didn't save. This phone's storage may be full or blocked. Save a backup in Setup.";return false}}
+function save(){if(VIEW)return true;try{localStorage.setItem(KEY,JSON.stringify(D));$('status').textContent='';return true}catch{$('status').textContent="That didn't save. This phone's storage may be full or blocked. Save a backup in Setup.";return false}}
 function backup(){
  const d=new Date,name=`card-scorebook-${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}.json`;
  const f=new File([JSON.stringify({app:KEY,v:2,...D})],name,{type:'application/json'});
@@ -150,6 +150,28 @@ async function restore(f){
  if(!confirm(`Replace everything on this device with this backup? It has ${pl(n,'game')}. This device has ${pl(Object.keys(D.games).length,'game')} now.`))return;
  const old=D;D=b;if(!save()){D=old;return}
  S={...S,cur:null,nw:null,ns:null,edit:null,range:'session',ft:'all'};toast('Backup restored');render()}
+
+/* ---- sharing: one session, packed into the link itself (after the #, so it is never sent to a server) ---- */
+let VIEW=null;/* when someone else's link is open: {at}. Nothing is saved in this mode. */
+const pipe=async(bytes,s)=>new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(s)).arrayBuffer());
+async function pack(sid){
+ const G=sGames(sid).filter(g=>rounds(g).length),ids=[...new Set(G.flatMap(g=>g.players))],s=D.sessions[sid];
+ const raw=new TextEncoder().encode(JSON.stringify([1,Date.now(),s.name,s.start,ids.map(p=>[+p.slice(1),pn(p)]),G.map(g=>[g.type,g.name,+g.low,g.end,g.target,g.players.map(p=>+p.slice(1)),g.start,g.done||0,rounds(g).flatMap(r=>g.players.map(p=>r.s[p]||0))])]));
+ const z='CompressionStream' in window,b=z?await pipe(raw,new CompressionStream('deflate-raw')):raw;
+ let o='';for(const x of b)o+=String.fromCharCode(x);
+ return(z?'z':'j')+btoa(o).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+async function unpack(c){
+ let b=Uint8Array.from(atob(c.slice(1).replace(/-/g,'+').replace(/_/g,'/')),x=>x.charCodeAt(0));
+ if(c[0]==='z')b=await pipe(b,new DecompressionStream('deflate-raw'));
+ const[v,at,name,start,ps,gs]=JSON.parse(new TextDecoder().decode(b));if(v!==1)throw 0;
+ return{at:num(at),D:clean({players:Object.fromEntries(ps.map(([i,n])=>['p'+i,{name:n}])),sessions:{s1:{name,start,players:[]}},
+  games:Object.fromEntries(gs.map(([type,name,low,end,target,p,start,done,s],i)=>['g'+i,{session:'s1',type,name,low,end,target,start,done,players:p.map(x=>'p'+x),
+   rounds:Object.fromEntries(Array.from({length:Math.floor(s.length/p.length)},(_,k)=>['r'+k,{at:k+1,s:Object.fromEntries(p.map((x,j)=>['p'+x,s[k*p.length+j]]))}]))}]))})}}
+async function share(sid){
+ const url=location.href.split(/[?#]/)[0]+'#s='+await pack(sid);
+ if(matchMedia('(pointer:coarse)').matches&&navigator.share)try{await navigator.share({title:'Card scores',url});return}catch(e){if(e.name==='AbortError')return}
+ try{await navigator.clipboard.writeText(url);toast('Link copied. Paste it in a message.')}catch{prompt('Copy this link and send it:',url)}}
+const shareBtn=sid=>!VIEW&&sGames(sid).some(g=>rounds(g).length)?`<button data-a="share" data-v="${esc(sid)}">Share scores</button>`:'';
 
 /* ---- scores ---- */
 const players=()=>Object.entries(D.players).map(([id,p])=>({id,...p})).filter(p=>!p.hidden).sort((a,b)=>a.order-b.order);
@@ -205,17 +227,18 @@ function board(g){const t=totals(g),P=places(g),R=rounds(g),lead=R.length>0;
  const len=Math.max(2,...g.players.flatMap(p=>[t[p],...R.map(r=>r.s[p]||0)]).map(x=>String(x).length));/* --fit: largest type at which the longest number still fits its column */
  const n=g.players.length;
  return`<div class="board" style="--fit:calc(max(${n>6?44:0}px,(min(90vw,1000px) - 54px)/${n} - 6px)/${(len*.5).toFixed(1)})"><table${n>6?` style="min-width:${38+n*54}px"`:''}><thead><tr><th aria-label="Round"></th>${g.players.map(p=>`<th scope="col" class="${lead&&P[p]===1?'lead':''}"><span class="nm">${esc(pn(p))}</span><span class="n">${t[p]}</span><span class="pl">${lead?ord(P[p]):'&nbsp;'}</span></th>`).join('')}</tr></thead><tbody>
-${R.map((r,i)=>{const v=g.players.map(p=>r.s[p]||0),b=g.low?Math.min(...v):Math.max(...v);return`<tr data-a="round" data-v="${esc(r.id)}"><th scope="row"><button aria-label="Edit round ${i+1}">${i+1}</button></th>${v.map(x=>`<td class="${x===b?'best':''}">${x}</td>`).join('')}</tr>`}).reverse().join('')||`<tr class="none"><th></th><td colspan="${g.players.length}">No rounds yet. Play the first hand, then add its scores.</td></tr>`}</tbody></table></div>`}
+${R.map((r,i)=>{const v=g.players.map(p=>r.s[p]||0),b=g.low?Math.min(...v):Math.max(...v);return`<tr data-a="round" data-v="${esc(r.id)}"><th scope="row">${VIEW?i+1:`<button aria-label="Edit round ${i+1}">${i+1}</button>`}</th>${v.map(x=>`<td class="${x===b?'best':''}">${x}</td>`).join('')}</tr>`}).reverse().join('')||`<tr class="none"><th></th><td colspan="${g.players.length}">No rounds yet. Play the first hand, then add its scores.</td></tr>`}</tbody></table></div>`}
 
 const V={
 play(){
- if(!now()||S.ns){S.ns||=newSession();return sessionForm()}
+ if(!VIEW&&(!now()||S.ns)){S.ns||=newSession();return sessionForm()}
  const cur=now(),live=sGames(cur).filter(g=>!g.done);
  const g=D.games[S.cur]?{id:S.cur,...D.games[S.cur]}:null;
+ if(!g&&VIEW)return V.history();
  if(g){const R=rounds(g),w=winners(g).map(pn),others=live.filter(x=>x.id!==g.id);
-  return[`${g.done?`<div class="note"><h2>${esc(names(w))} ${w.length>1?'tie for the win':'wins'}</h2><p>${day(g.start)}, ${pl(R.length,'round')}</p></div>`:over(g)?`<div class="note row sp"><div><h3>${g.end==='rounds'?`All ${g.target} rounds are in`:`Someone reached ${g.target}`}</h3><p>${esc(names(w))} ${w.length>1?'are tied for the lead':'is winning'}. Finish, or keep playing.</p></div><button data-a="finish">Finish game</button></div>`:''}
+  return[`${g.done?`<div class="note"><h2>${esc(names(w))} ${w.length>1?'tie for the win':'wins'}</h2><p>${day(g.start)}, ${pl(R.length,'round')}</p></div>`:over(g)?`<div class="note row sp"><div><h3>${g.end==='rounds'?`All ${g.target} rounds are in`:`Someone reached ${g.target}`}</h3><p>${esc(names(w))} ${w.length>1?'are tied for the lead':'is winning'}. ${VIEW?'':'Finish, or keep playing.'}</p></div>${VIEW?'':'<button data-a="finish">Finish game</button>'}</div>`:''}
   <div style="margin-bottom:16px"><h1>${esc(g.name)}</h1><p class="soft">${rule(g)}</p></div>${board(g)}`,
-  `<div class="stackv">${R.length?'<p class="soft">Tap a round to fix its scores.</p>':''}<div class="row">${g.done?`<button class="go" data-a="again">Play again</button><button data-a="reopen">Reopen game</button>`:`<button data-a="finish" ${R.length?'':'disabled'}>Finish game</button>`}<button data-a="new">${g.done?'Different game':'Start another game'}</button>${conf('delgame','Delete game')}</div>
+  VIEW?'<button data-a="tab" data-v="history">All games</button>':`<div class="stackv">${R.length?'<p class="soft">Tap a round to fix its scores.</p>':''}<div class="row">${g.done?`<button class="go" data-a="again">Play again</button><button data-a="reopen">Reopen game</button>`:`<button data-a="finish" ${R.length?'':'disabled'}>Finish game</button>`}<button data-a="new">${g.done?'Different game':'Start another game'}</button>${shareBtn(g.session)}${conf('delgame','Delete game')}</div>
   ${others.length?`<div><h3 style="margin-bottom:10px">Also in progress</h3>${others.map(hist).join('')}</div>`:''}</div>${g.done?'':`<div class="stick band"><div class="in"><button class="go big" data-a="add">Add round ${R.length+1} scores</button></div></div>`}`]}
  const n=S.nw||=draftNew(),inn=here(n.players),lastAt=Math.max(D.sessions[cur].start,games()[0]?.start||0),gap=Math.floor((Date.now()-lastAt)/864e5);
  return[`${gap>=5&&sGames(cur).length?`<div class="note row sp"><div><h3>Together again?</h3><p>Your last game was ${gap} days ago.</p></div><button data-a="newsession">Start a new session</button></div>`:''}<h1>Start a game</h1><p class="soft">${esc(sName(cur))}: pick the game and who's in.</p>`,`<div class="stackv">
@@ -231,8 +254,8 @@ standings(){
  const L=Object.keys(D.players).map(id=>{const m=G.filter(g=>g.players.includes(id));return{id,p:m.length,w:m.filter(g=>places(g)[id]===1).length,f:m.reduce((a,g)=>a+places(g)[id],0)/m.length,pts:m.reduce((a,g)=>a+totals(g)[id],0)}}).filter(x=>x.p).sort((a,b)=>b.w-a.w||b.w/b.p-a.w/a.p||a.f-b.f);
  const top=L.filter(x=>x.w===L[0].w);
  return[L.length?`<h1>${esc(names(top.map(x=>pn(x.id))))} ${past?(top.length>1?'tied':'won'):top.length>1?'share the lead':'leads'} with ${pl(L[0].w,'win')}</h1><p class="soft">From ${pl(G.length,'finished game')} over ${pl(new Set(G.map(g=>dayKey(g.start))).size,'day')}</p>`:'<h1>Standings</h1><p class="soft">Wins across every game and day.</p>',
- `<div class="stackv"><div class="g2"><select id="range" data-f="range" aria-label="Which games count">${[['session',now()?sName(now()):'This session'],['today','Today'],['all','All time'],...sessions().slice(1).map(s=>[s.id,sName(s.id)])].map(([v,l])=>`<option value="${v}"${R===v?' selected':''}>${esc(l)}</option>`).join('')}</select><select id="ft" data-f="ft" aria-label="Filter by game"><option value="all">All games</option>${[...seen].map(([i,n])=>`<option value="${esc(i)}"${S.ft===i?' selected':''}>${esc(n)}</option>`).join('')}</select></div>
- <div>${L.map(x=>`<div class="st"><div><h3 class="row" style="gap:8px">${dot(x.id)}${esc(pn(x.id))}</h3><p class="soft">Won ${x.w} of ${x.p}, average finish ${x.f.toFixed(1)}${S.ft==='all'?'':`, ${pl(x.pts,'point')} in all`}</p></div><span class="n">${x.w}</span><div class="track"><i style="width:${x.w/x.p*100}%;background:${pc(x.id)}"></i></div></div>`).join('')||'<p class="li">No finished games here yet. Standings fill in when you finish a game.</p>'}</div>${L.length?'<p class="soft">Big number is wins. The bar is the share of games won. A tie counts as a win for each tied player.</p>':''}</div>`]},
+ `<div class="stackv"><div class="g2">${VIEW?'':`<select id="range" data-f="range" aria-label="Which games count">${[['session',now()?sName(now()):'This session'],['today','Today'],['all','All time'],...sessions().slice(1).map(s=>[s.id,sName(s.id)])].map(([v,l])=>`<option value="${v}"${R===v?' selected':''}>${esc(l)}</option>`).join('')}</select>`}<select id="ft" data-f="ft" aria-label="Filter by game"><option value="all">All games</option>${[...seen].map(([i,n])=>`<option value="${esc(i)}"${S.ft===i?' selected':''}>${esc(n)}</option>`).join('')}</select></div>
+ <div>${L.map(x=>`<div class="st"><div><h3 class="row" style="gap:8px">${dot(x.id)}${esc(pn(x.id))}</h3><p class="soft">Won ${x.w} of ${x.p}, average finish ${x.f.toFixed(1)}${S.ft==='all'?'':`, ${pl(x.pts,'point')} in all`}</p></div><span class="n">${x.w}</span><div class="track"><i style="width:${x.w/x.p*100}%;background:${pc(x.id)}"></i></div></div>`).join('')||'<p class="li">No finished games here yet. Standings fill in when you finish a game.</p>'}</div>${L.length?'<p class="soft">Big number is wins. The bar is the share of games won. A tie counts as a win for each tied player.</p>':''}${shareBtn(sid||now())}</div>`]},
 history(){const G=games(),L=sessions().filter(s=>sGames(s.id).length);
  return[`<h1>Game history</h1><p class="soft">${G.length?`${pl(G.length,'game')} over ${pl(L.length,'session')}`:'Every game you play is kept here by session and day.'}</p>`,
  `<div class="stackv" style="gap:34px">${L.map(s=>{const by=new Map;for(const g of sGames(s.id)){const k=dayKey(g.start);by.has(k)||by.set(k,[]);by.get(k).push(g)}
@@ -249,8 +272,8 @@ function hist(g){const t=totals(g),p=places(g),l=[...g.players].sort((a,b)=>p[a]
 
 function render(){
  const fid=document.activeElement?.id,typed=$('add-name')?.value,sx=$('main').dataset.g===S.cur?document.querySelector('.board')?.scrollLeft:0;
- $('nav').innerHTML=[['play','Play'],['standings','Standings'],['history','History'],['setup','Setup']].map(([k,l])=>`<button data-a="tab" data-v="${k}"${S.tab===k?' aria-current="page"':''}>${l}</button>`).join('');
- const[h,m]=V[S.tab]();$('hero').innerHTML=h;$('main').innerHTML=m;
+ $('nav').innerHTML=[['play','Play'],['standings','Standings'],['history','History'],['setup','Setup']].filter(([k])=>!VIEW||k==='standings'||k==='history').map(([k,l])=>`<button data-a="tab" data-v="${k}"${S.tab===k?' aria-current="page"':''}>${l}</button>`).join('');
+ const[h,m]=V[S.tab]();$('hero').innerHTML=(VIEW?`<div class="note row sp"><div><h3>${esc(D.sessions[now()].name||'Shared scores')}</h3><p>View only, sent ${esc(new Date(VIEW.at).toLocaleString(undefined,{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))}</p></div><button data-a="mine">Open my scorebook</button></div>`:'')+h;$('main').innerHTML=m;
  if(typed&&$('add-name'))$('add-name').value=typed;
  $('main').dataset.g=S.cur;if(sx&&document.querySelector('.board'))document.querySelector('.board').scrollLeft=sx;
  if(fid)$(fid)?.focus({preventScroll:true})}
@@ -296,7 +319,9 @@ const armed={
 function removePlayer(id){const n=pn(id);if(games().some(g=>g.players.includes(id)))D.players[id].hidden=true;else delete D.players[id];
  for(const s of Object.values(D.sessions))if(s===D.sessions[now()]||!D.players[id])s.players=s.players.filter(p=>p!==id);S.nw=null;if(save())toast(n+' removed')}
 const liveNow=()=>sGames(now()).find(g=>!g.done)?.id||null;
+const VIEWABLE=new Set(['tab','open','mine']);
 const A={
+ share(v){share(v);return 1},mine(){history.replaceState(null,'',location.pathname);location.reload();return 1},
  tab(v){S.tab=v;S.edit=null;S.ns=null;if(v==='play'&&!(D.games[S.cur]&&!D.games[S.cur].done))S.cur=liveNow();scrollTo(0,0)},
  set(v,b){setPath(b.dataset.k,v)},type(v){S.nw=draftNew(v)},
  tog(v){const n=S.nw,has=n.players.includes(v);n.players=inSession().filter(p=>p===v?!has:n.players.includes(p))},
@@ -323,7 +348,7 @@ const A={
  key(v){key(v);return 1},next(){next();return 1},saveround(){saveRound();return 1},
  moon(){const e=S.entry;for(const p of D.games[e.gid].players)e.s[p]=p===e.sel?'0':'26';e.fresh=true;sheet();return 1},
  backup(){backup();return 1},restore(){$('file').click();return 1}};
-document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(!b||b.disabled)return;const a=b.dataset.a;
+document.addEventListener('click',ev=>{const b=ev.target.closest('[data-a]');if(!b||b.disabled)return;const a=b.dataset.a;if(VIEW&&!VIEWABLE.has(a))return;
  if(a!=='arm')arm=null;if(!A[a](b.dataset.v,b))render()});
 document.addEventListener('input',e=>{const id=e.target.dataset.pn,v=e.target.value.trim();
  if(id&&D.players[id]){if(v){D.players[id].name=v;save()}return}
@@ -335,10 +360,14 @@ document.addEventListener('change',e=>{if(e.target.dataset.pn&&!e.target.value.t
 document.addEventListener('submit',e=>{e.preventDefault();const i=$('add-name'),v=i.value.trim();
  if(!v){toast('Type a name first');i.focus();return}i.value='';addPlayer(v);render()});
 /* another tab changed the scores */
-addEventListener('storage',e=>{if(e.key!==KEY&&e.key!==null)return;D=blank();load();if(!D.games[S.cur])S.cur=null;
+addEventListener('storage',e=>{if(VIEW||e.key!==KEY&&e.key!==null)return;D=blank();load();if(!D.games[S.cur])S.cur=null;
  if(S.entry){const g=D.games[S.entry.gid];if(!g||S.entry.rid&&!g.rounds[S.entry.rid])shut();else sheet()}else render()});
 
-load();S.cur=liveNow();render();
+addEventListener('hashchange',()=>location.hash.startsWith('#s=')&&location.reload());
+(async()=>{
+ if(location.hash.startsWith('#s='))try{const x=await unpack(location.hash.slice(3));if(!Object.keys(x.D.games).length)throw 0;
+  VIEW={at:x.at};D=x.D;S.cur=liveNow();S.tab=S.cur?'play':'standings';render();return}catch{history.replaceState(null,'',location.pathname);setTimeout(()=>toast("That link is incomplete. Ask for it to be sent again."))}
+ load();S.cur=liveNow();render()})();
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 }
 </script>
