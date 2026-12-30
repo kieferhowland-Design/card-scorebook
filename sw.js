@@ -1,6 +1,6 @@
 // Network first, so a new version shows up right away; falls back to the cached copy offline.
 // Caches are shared by every app on this github.io address, so only ever touch our own (csb-*).
-const CACHE = 'csb-v4';
+const CACHE = 'csb-v5';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png',
   './fonts/barlow-400.woff2', './fonts/barlow-500.woff2', './fonts/barlow-600.woff2', './fonts/barlow-condensed-600.woff2', './fonts/barlow-condensed-700.woff2'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
