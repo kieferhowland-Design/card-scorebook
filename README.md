@@ -1,1 +1,25 @@
-# card-scorebook
+# Card Scorebook
+
+A score keeper for card games with up to six players. Pick a game, tap in each round on the keypad, and it keeps the totals, the history by day and the all-time standings.
+
+- **Games:** gin rummy, aces, golf and hearts are built in. Add your own or change the rules in Setup.
+- **Fixing mistakes:** tap any round on the scoreboard to change or delete it.
+- **Scores stay on the device** (localStorage). There are no accounts and no server, so two phones do not share scores.
+- **Backup:** Setup → Save a backup writes a file you can restore on another phone. Restoring replaces what is on that device.
+- **Install it** from Safari or Chrome with "Add to Home Screen". It works offline.
+
+On iPhone, the Home Screen app keeps its own storage, separate from Safari. Install it first, then start keeping score.
+
+## Files
+
+| File | |
+|---|---|
+| `index.html` | The whole app: styles and script |
+| `sw.js` | Offline cache (network first). Raise the `CACHE` version when shipped files change |
+| `manifest.webmanifest`, `icon*` | Home-screen install |
+| `fonts/` | Barlow, under the SIL Open Font License |
+| `.github/workflows/deploy.yml` | Deploys to GitHub Pages on every push to `main` |
+
+Built-in games are the `PRE` list near the top of the script. Keep their ids the same so saved games stay attached.
+
+Settings → Pages → Source must be **GitHub Actions**.
