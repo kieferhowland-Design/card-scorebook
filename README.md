@@ -7,7 +7,7 @@ A score keeper for card games. Pick a game, tap in each round on the keypad, and
 - **Players:** as many as you like. Someone who leaves keeps their past games, and adding the same name again continues their record.
 - **Fixing mistakes:** tap any round on the scoreboard to change or delete it.
 - **Scores stay on the device** (localStorage). There are no accounts and no server, so two phones do not share scores automatically.
-- **Share scores** (on Standings and in a game) makes a link with that session packed inside it. Whoever opens it sees a view-only scoreboard as of that moment, and nothing on their phone changes. Send a new link to show newer scores.
+- **Share scores** (offered when a game is finished, and on Standings or in a game any time) makes a link with that session packed inside it. Whoever opens it sees a view-only scoreboard as of that moment, and nothing on their phone changes. Send a new link to show newer scores.
 - **Backup:** Setup → Save a backup writes a file you can restore on another phone. Restoring replaces what is on that device.
 - **Install it** from Safari or Chrome with "Add to Home Screen". It works offline.
 
